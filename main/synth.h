@@ -2,6 +2,7 @@
 #define THEREMIN_SYNTH_H
 
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -24,6 +25,7 @@ typedef struct {
     uint16_t current_gain_q8;
     _Atomic uint32_t target_phase_inc;
     _Atomic uint16_t target_gain_q8;
+    _Atomic bool muted;
     _Atomic int waveform;
 } theremin_synth_t;
 
@@ -35,6 +37,7 @@ void synth_init(theremin_synth_t *synth,
 
 void synth_set_frequency(theremin_synth_t *synth, float freq_hz);
 void synth_set_volume(theremin_synth_t *synth, uint8_t volume_percent);
+void synth_set_muted(theremin_synth_t *synth, bool muted);
 void synth_set_waveform(theremin_synth_t *synth, theremin_wave_t wave);
 
 void synth_render(theremin_synth_t *synth, uint8_t *out_buf, size_t num_samples);

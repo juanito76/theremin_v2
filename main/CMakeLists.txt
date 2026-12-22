@@ -2,10 +2,22 @@ idf_component_register(
     SRCS
         "main.c"
         "synth.c"
+        "app_config.c"
+        "wifi_ap.c"
+        "dns_server.c"
+        "web_server.c"
     INCLUDE_DIRS
         "."
+    EMBED_TXTFILES
+        "web/index.html"
     PRIV_REQUIRES
         esp_driver_dac
         esp_adc
         esp_hw_support
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_http_server
+        nvs_flash
+        lwip
 )

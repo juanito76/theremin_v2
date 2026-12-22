@@ -86,6 +86,7 @@ void synth_init(theremin_synth_t *synth,
 
     atomic_init(&synth->target_phase_inc, init_inc);
     atomic_init(&synth->target_gain_q8, init_gain);
+    atomic_init(&synth->muted, false);
     atomic_init(&synth->waveform, wave);
 }
 
@@ -107,6 +108,14 @@ void synth_set_volume(theremin_synth_t *synth, uint8_t volume_percent)
     atomic_store_explicit(&synth->target_gain_q8, gain, memory_order_relaxed);
 }
 
+void synth_set_muted(theremin_synth_t *synth, bool muted)
+{
+    if (synth == NULL) {
+        return;
+    }
+    atomic_store_explicit(&synth->muted, muted, memory_order_relaxed);
+}
+
 void synth_set_waveform(theremin_synth_t *synth, theremin_wave_t wave)
 {
     if (synth == NULL) {
@@ -125,7 +134,8 @@ void synth_render(theremin_synth_t *synth, uint8_t *out_buf, size_t num_samples)
     }
 
     uint32_t target_inc = atomic_load_explicit(&synth->target_phase_inc, memory_order_relaxed);
-    uint16_t target_gain = atomic_load_explicit(&synth->target_gain_q8, memory_order_relaxed);
+    bool muted = atomic_load_explicit(&synth->muted, memory_order_relaxed);
+    uint16_t target_gain = muted ? 0U : atomic_load_explicit(&synth->target_gain_q8, memory_order_relaxed);
     int wave = atomic_load_explicit(&synth->waveform, memory_order_relaxed);
     if (wave < 0 || wave >= (int)THEREMIN_WAVE_COUNT) {
         wave = (int)THEREMIN_WAVE_SINE;

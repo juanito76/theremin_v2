@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Theremin v2 — Panel de Control</title>
+<style>
+  :root {
+    --bg: #0e1117;
+    --surface: #161b24;
+    --surface-2: #1f2633;
+    --border: #2a3345;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --accent-2: #22d3ee;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --danger: #f87171;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  .wrap {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 16px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    letter-spacing: 0.2px;
+  }
+  .badges {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+  }
+  .badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+  }
+  .dot.ok { background: var(--ok); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+  .card.full { grid-column: 1 / -1; }
+  .card h2 {
+    margin: 0 0 12px 0;
+    font-size: 0.98rem;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+  }
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .freq-big {
+    font-size: 2.3rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .note-box {
+    font-size: 1.4rem;
+    font-weight: 600;
+    color: var(--accent-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .note-box small {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-left: 6px;
+    font-weight: 500;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .metric {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .metric .k {
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .metric .v {
+    font-size: 1.1rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .meter {
+    position: relative;
+    height: 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .meter-range {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: rgba(56, 189, 248, 0.18);
+    border-left: 2px dashed var(--warn);
+    border-right: 2px dashed var(--warn);
+  }
+  .meter-raw {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: rgba(255, 255, 255, 0.45);
+  }
+  .meter-ema {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 6px;
+    margin-left: -3px;
+    background: var(--accent);
+    border-radius: 3px;
+  }
+  canvas {
+    width: 100%;
+    height: 180px;
+    display: block;
+    background: #0b0e14;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 8px;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .legend span::before {
+    content: "";
+    display: inline-block;
+    width: 12px;
+    height: 3px;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  .leg-ema::before { background: var(--accent); }
+  .leg-raw::before { background: rgba(230, 237, 247, 0.4); }
+  .leg-lim::before { background: var(--warn); }
+  .row {
+    margin-bottom: 12px;
+  }
+  .row:last-child { margin-bottom: 0; }
+  .row label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .row label strong {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  input[type="number"] {
+    width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 7px 10px;
+    font-size: 0.92rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .btn-group {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .btn-group.waves {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  button {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { border-color: var(--accent); }
+  button.active {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: var(--accent);
+    color: var(--accent-2);
+  }
+  button.mute-on {
+    background: rgba(248, 113, 113, 0.22);
+    border-color: var(--danger);
+    color: #fecaca;
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #08121f;
+  }
+  button.danger {
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fca5a5;
+  }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.86rem;
+  }
+  .switch-row input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
+  }
+  .footer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .footer-note {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    background: #1d293a;
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+    z-index: 20;
+  }
+  #toast.show { opacity: 1; }
+  @media (max-width: 520px) {
+    .btn-group.waves { grid-template-columns: repeat(2, 1fr); }
+    .freq-big { font-size: 1.9rem; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Theremin v2 <span style="color:var(--muted);font-weight:400;font-size:0.9rem;">ESP32 · IDF 6.x</span></h1>
+    <div class="badges">
+      <span class="badge"><span id="connDot" class="dot"></span><span id="connText">Conectando...</span></span>
+      <span class="badge">Clientes Wi-Fi: <strong id="wifiClients" style="color:var(--text);">0</strong></span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Monitor en vivo -->
+    <section class="card full">
+      <h2>Monitor en directo (LDR y oscilador)</h2>
+      <div class="hero">
+        <div class="freq-big"><span id="freqVal">--</span> <span style="font-size:1.1rem;color:var(--muted);">Hz</span></div>
+        <div class="note-box"><span id="noteName">--</span><small id="noteCents"></small></div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric"><div class="k">ADC crudo</div><div class="v" id="adcRaw">--</div></div>
+        <div class="metric"><div class="k">ADC filtrado (EMA)</div><div class="v" id="adcEma">--</div></div>
+        <div class="metric"><div class="k">Voltaje</div><div class="v" id="adcMv">--</div></div>
+        <div class="metric"><div class="k">Nivel calibrado</div><div class="v" id="adcPct">--</div></div>
+      </div>
+
+      <div class="meter" title="Rango calibrado ADC min/max">
+        <div id="meterRange" class="meter-range"></div>
+        <div id="meterRaw" class="meter-raw"></div>
+        <div id="meterEma" class="meter-ema"></div>
+      </div>
+
+      <canvas id="ldrChart"></canvas>
+      <div class="legend">
+        <span class="leg-ema">ADC filtrado (EMA)</span>
+        <span class="leg-raw">ADC crudo</span>
+        <span class="leg-lim">Límites adc_min / adc_max</span>
+      </div>
+    </section>
+
+    <!-- Audio y Síntesis -->
+    <section class="card">
+      <h2>Audio y sintetizador DDS</h2>
+
+      <div class="row">
+        <button id="muteBtn" style="width:100%;">Audio activo (pulsa para silenciar)</button>
+      </div>
+
+      <div class="row">
+        <label><span>Forma de onda</span></label>
+        <div class="btn-group waves" id="waveBtns">
+          <button data-wave="0">Senoidal</button>
+          <button data-wave="1">Triangular</button>
+          <button data-wave="2">Sierra</button>
+          <button data-wave="3">Cuadrada</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <label for="volume"><span>Volumen</span><strong id="volumeLbl">65%</strong></label>
+        <input id="volume" type="range" min="0" max="100" step="1" value="65">
+      </div>
+
+      <div class="row two">
+        <div>
+          <label for="freqMin"><span>Freq. mínima (Hz)</span></label>
+          <input id="freqMin" type="number" min="50" max="5950" step="1" value="220">
+        </div>
+        <div>
+          <label for="freqMax"><span>Freq. máxima (Hz)</span></label>
+          <input id="freqMax" type="number" min="60" max="6000" step="1" value="1760">
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="switch-row">
+          <span>Curva exponencial (musical)</span>
+          <input id="expMapping" type="checkbox" checked>
+        </div>
+      </div>
+    </section>
+
+    <!-- Calibración LDR y Filtro -->
+    <section class="card">
+      <h2>Sensor LDR y filtrado ADC</h2>
+
+      <div class="row btn-group">
+        <button id="capMinBtn">Capturar mínimo</button>
+        <button id="capMaxBtn">Capturar máximo</button>
+      </div>
+
+      <div class="row two">
+        <div>
+          <label for="adcMin"><span>ADC mínimo</span></label>
+          <input id="adcMin" type="number" min="0" max="4095" step="1" value="0">
+        </div>
+        <div>
+          <label for="adcMax"><span>ADC máximo</span></label>
+          <input id="adcMax" type="number" min="0" max="4095" step="1" value="4095">
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="switch-row">
+          <span>Invertir sentido de tono</span>
+          <input id="invertPitch" type="checkbox">
+        </div>
+      </div>
+
+      <div class="row">
+        <label for="emaAlpha"><span>Suavizado EMA (&alpha;)</span><strong id="emaAlphaLbl">0.25</strong></label>
+        <input id="emaAlpha" type="range" min="0.02" max="1.00" step="0.01" value="0.25">
+      </div>
+
+      <div class="row">
+        <label for="oversample"><span>Oversampling ADC</span><strong id="oversampleLbl">16</strong></label>
+        <input id="oversample" type="range" min="1" max="64" step="1" value="16">
+      </div>
+
+      <div class="row">
+        <label for="pollMs"><span>Periodo de lectura</span><strong id="pollMsLbl">20 ms</strong></label>
+        <input id="pollMs" type="range" min="5" max="100" step="1" value="20">
+      </div>
+    </section>
+
+    <!-- Persistencia -->
+    <section class="card full">
+      <div class="footer-bar">
+        <div class="footer-note">
+          Los cambios se aplican al instante en <strong>RAM</strong> (sin cortes de audio). Pulsa <strong>Guardar en Flash</strong> para mantenerlos tras reiniciar.
+        </div>
+        <div class="footer-actions">
+          <button id="resetBtn" class="danger">Restaurar defaults</button>
+          <button id="saveBtn" class="primary">Guardar en Flash (NVS)</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const MAX_HIST = 120;
+  const histRaw = [];
+  const histEma = [];
+
+  let cfg = {
+    muted: false,
+    volume_percent: 65,
+    waveform: 0,
+    freq_min_hz: 220,
+    freq_max_hz: 1760,
+    exp_mapping: true,
+    adc_min: 0,
+    adc_max: 4095,
+    invert_pitch: false,
+    ema_alpha: 0.25,
+    adc_oversample: 16,
+    poll_period_ms: 20
+  };
+  let lastEma = 0;
+  let patchTimer = null;
+  let pendingPatch = {};
+  let toastTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg, isErr) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.style.borderColor = isErr ? "var(--danger)" : "var(--accent)";
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function freqToNote(freq) {
+    if (!freq || freq < 20) return { name: "--", cents: "" };
+    const midi = 69 + 12 * Math.log2(freq / 440);
+    const nearest = Math.round(midi);
+    const cents = Math.round((midi - nearest) * 100);
+    const name = NOTE_NAMES[((nearest % 12) + 12) % 12] + (Math.floor(nearest / 12) - 1);
+    const cStr = (cents >= 0 ? "+" : "") + cents + " c";
+    return { name, cents: cStr };
+  }
+
+  function renderConfig() {
+    const muteBtn = $("muteBtn");
+    muteBtn.textContent = cfg.muted
+      ? "Audio SILENCIADO (pulsa para activar)"
+      : "Audio activo (pulsa para silenciar)";
+    muteBtn.classList.toggle("mute-on", !!cfg.muted);
+
+    document.querySelectorAll("#waveBtns button").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.wave) === Number(cfg.waveform));
+    });
+
+    $("volume").value = cfg.volume_percent;
+    $("volumeLbl").textContent = cfg.volume_percent + "%";
+    $("freqMin").value = cfg.freq_min_hz;
+    $("freqMax").value = cfg.freq_max_hz;
+    $("expMapping").checked = !!cfg.exp_mapping;
+    $("adcMin").value = cfg.adc_min;
+    $("adcMax").value = cfg.adc_max;
+    $("invertPitch").checked = !!cfg.invert_pitch;
+    $("emaAlpha").value = Number(cfg.ema_alpha).toFixed(2);
+    $("emaAlphaLbl").textContent = Number(cfg.ema_alpha).toFixed(2);
+    $("oversample").value = cfg.adc_oversample;
+    $("oversampleLbl").textContent = cfg.adc_oversample;
+    $("pollMs").value = cfg.poll_period_ms;
+    $("pollMsLbl").textContent = cfg.poll_period_ms + " ms";
+
+    const lo = Math.min(cfg.adc_min, cfg.adc_max);
+    const hi = Math.max(cfg.adc_min, cfg.adc_max);
+    const mr = $("meterRange");
+    mr.style.left = (lo / 4095 * 100) + "%";
+    mr.style.width = ((hi - lo) / 4095 * 100) + "%";
+  }
+
+  function queuePatch(obj, immediate) {
+    Object.assign(pendingPatch, obj);
+    clearTimeout(patchTimer);
+    if (immediate) {
+      flushPatch();
+    } else {
+      patchTimer = setTimeout(flushPatch, 80);
+    }
+  }
+
+  async function flushPatch() {
+    const payload = pendingPatch;
+    pendingPatch = {};
+    if (Object.keys(payload).length === 0) return;
+
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      cfg = await res.json();
+      renderConfig();
+    } catch (e) {
+      showToast("Error enviando ajuste", true);
+    }
+  }
+
+  function drawChart() {
+    const canvas = $("ldrChart");
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    // Rejilla
+    ctx.strokeStyle = "rgba(139,155,180,0.12)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const y = (h * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    const toY = (v) => h - 6 - (Math.max(0, Math.min(4095, v)) / 4095) * (h - 12);
+
+    // Líneas adc_min / adc_max
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = "rgba(251,191,36,0.75)";
+    ctx.lineWidth = 1.2;
+    [cfg.adc_min, cfg.adc_max].forEach((lim) => {
+      const y = toY(lim);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    const drawSeries = (arr, color, width) => {
+      if (arr.length < 2) return;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let i = 0; i < arr.length; i++) {
+        const x = (i / (MAX_HIST - 1)) * w;
+        const y = toY(arr[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    };
+
+    drawSeries(histRaw, "rgba(230,237,247,0.38)", 1.2);
+    drawSeries(histEma, "#38bdf8", 2.2);
+  }
+
+  async function loadInitialConfig() {
+    try {
+      const res = await fetch("/api/config", { cache: "no-store" });
+      if (res.ok) {
+        cfg = await res.json();
+        renderConfig();
+      }
+    } catch (_) {}
+  }
+
+  async function pollStatus() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      if (!res.ok) throw new Error("status");
+      const s = await res.json();
+
+      $("connDot").classList.add("ok");
+      $("connText").textContent = "Conectado";
+      $("wifiClients").textContent = s.wifi_clients;
+
+      lastEma = s.adc_ema;
+      $("freqVal").textContent = s.freq_hz.toFixed(1);
+      const n = freqToNote(s.freq_hz);
+      $("noteName").textContent = n.name;
+      $("noteCents").textContent = n.cents;
+
+      $("adcRaw").textContent = s.adc_raw;
+      $("adcEma").textContent = s.adc_ema.toFixed(1);
+      $("adcMv").textContent = s.adc_calibrated ? (s.adc_mv + " mV") : "--";
+      $("adcPct").textContent = Math.round(s.adc_norm * 100) + "%";
+
+      $("meterRaw").style.left = (Math.max(0, Math.min(4095, s.adc_raw)) / 4095 * 100) + "%";
+      $("meterEma").style.left = (Math.max(0, Math.min(4095, s.adc_ema)) / 4095 * 100) + "%";
+
+      histRaw.push(s.adc_raw);
+      histEma.push(s.adc_ema);
+      if (histRaw.length > MAX_HIST) histRaw.shift();
+      if (histEma.length > MAX_HIST) histEma.shift();
+      drawChart();
+    } catch (_) {
+      $("connDot").classList.remove("ok");
+      $("connText").textContent = "Sin conexión";
+    } finally {
+      setTimeout(pollStatus, 120);
+    }
+  }
+
+  // Enlazar eventos
+  $("muteBtn").addEventListener("click", () => {
+    cfg.muted = !cfg.muted;
+    renderConfig();
+    queuePatch({ muted: cfg.muted }, true);
+  });
+
+  document.querySelectorAll("#waveBtns button").forEach((b) => {
+    b.addEventListener("click", () => {
+      cfg.waveform = Number(b.dataset.wave);
+      renderConfig();
+      queuePatch({ waveform: cfg.waveform }, true);
+    });
+  });
+
+  $("volume").addEventListener("input", (e) => {
+    cfg.volume_percent = Number(e.target.value);
+    $("volumeLbl").textContent = cfg.volume_percent + "%";
+    queuePatch({ volume_percent: cfg.volume_percent }, false);
+  });
+
+  $("freqMin").addEventListener("change", (e) => {
+    queuePatch({ freq_min_hz: Number(e.target.value) }, true);
+  });
+  $("freqMax").addEventListener("change", (e) => {
+    queuePatch({ freq_max_hz: Number(e.target.value) }, true);
+  });
+  $("expMapping").addEventListener("change", (e) => {
+    queuePatch({ exp_mapping: e.target.checked }, true);
+  });
+
+  $("capMinBtn").addEventListener("click", () => {
+    const val = Math.round(lastEma);
+    cfg.adc_min = val;
+    renderConfig();
+    queuePatch({ adc_min: val }, true);
+    showToast("ADC mínimo capturado: " + val);
+  });
+  $("capMaxBtn").addEventListener("click", () => {
+    const val = Math.round(lastEma);
+    cfg.adc_max = val;
+    renderConfig();
+    queuePatch({ adc_max: val }, true);
+    showToast("ADC máximo capturado: " + val);
+  });
+
+  $("adcMin").addEventListener("change", (e) => {
+    queuePatch({ adc_min: Number(e.target.value) }, true);
+  });
+  $("adcMax").addEventListener("change", (e) => {
+    queuePatch({ adc_max: Number(e.target.value) }, true);
+  });
+  $("invertPitch").addEventListener("change", (e) => {
+    queuePatch({ invert_pitch: e.target.checked }, true);
+  });
+
+  $("emaAlpha").addEventListener("input", (e) => {
+    cfg.ema_alpha = Number(e.target.value);
+    $("emaAlphaLbl").textContent = cfg.ema_alpha.toFixed(2);
+    queuePatch({ ema_alpha: cfg.ema_alpha }, false);
+  });
+  $("oversample").addEventListener("input", (e) => {
+    cfg.adc_oversample = Number(e.target.value);
+    $("oversampleLbl").textContent = cfg.adc_oversample;
+    queuePatch({ adc_oversample: cfg.adc_oversample }, false);
+  });
+  $("pollMs").addEventListener("input", (e) => {
+    cfg.poll_period_ms = Number(e.target.value);
+    $("pollMsLbl").textContent = cfg.poll_period_ms + " ms";
+    queuePatch({ poll_period_ms: cfg.poll_period_ms }, false);
+  });
+
+  $("saveBtn").addEventListener("click", async () => {
+    try {
+      await flushPatch();
+      const res = await fetch("/api/config/save", { method: "POST" });
+      if (!res.ok) throw new Error("save");
+      showToast("Configuración guardada en Flash (NVS)");
+    } catch (_) {
+      showToast("Error al guardar en NVS", true);
+    }
+  });
+
+  $("resetBtn").addEventListener("click", async () => {
+    if (!confirm("¿Restaurar todos los parámetros a sus valores por defecto?")) return;
+    try {
+      const res = await fetch("/api/config/reset", { method: "POST" });
+      if (!res.ok) throw new Error("reset");
+      cfg = await res.json();
+      renderConfig();
+      showToast("Valores por defecto restaurados");
+    } catch (_) {
+      showToast("Error al restaurar", true);
+    }
+  });
+
+  window.addEventListener("resize", drawChart);
+  renderConfig();
+  loadInitialConfig().then(pollStatus);
+})();
+</script>
+</body>
+</html>

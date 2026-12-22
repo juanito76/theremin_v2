@@ -18,31 +18,22 @@
 #include "sdkconfig.h"
 #include "soc/soc_caps.h"
 
+#include "app_config.h"
+#include "dns_server.h"
 #include "synth.h"
+#include "web_server.h"
+#include "wifi_ap.h"
 
 #if !SOC_DAC_SUPPORTED
 #error "Este firmware requiere un SoC con DAC interno (ESP32 o ESP32-S2)."
 #endif
 
-#if CONFIG_THEREMIN_WAVE_SINE_DEFAULT
-#define DEFAULT_WAVEFORM THEREMIN_WAVE_SINE
-#elif CONFIG_THEREMIN_WAVE_TRIANGLE_DEFAULT
-#define DEFAULT_WAVEFORM THEREMIN_WAVE_TRIANGLE
-#elif CONFIG_THEREMIN_WAVE_SAWTOOTH_DEFAULT
-#define DEFAULT_WAVEFORM THEREMIN_WAVE_SAWTOOTH
-#elif CONFIG_THEREMIN_WAVE_SQUARE_DEFAULT
-#define DEFAULT_WAVEFORM THEREMIN_WAVE_SQUARE
-#else
-#define DEFAULT_WAVEFORM THEREMIN_WAVE_SINE
-#endif
-
-#define DAC_DMA_DESC_NUM    4
+#define DAC_DMA_DESC_NUM    8
 #define DAC_DMA_BUF_SIZE    512
 #define AUDIO_TASK_STACK    4096
 #define AUDIO_TASK_PRIO     (configMAX_PRIORITIES - 2)
-#define ADC_EMA_ALPHA       0.25f
-#define ADC_MAX_RAW         4095.0f
-#define LOG_INTERVAL_MS     500
+#define AUDIO_TASK_CORE     1
+#define LOG_INTERVAL_MS     1000
 
 static const char *TAG = "theremin_v2";
 static theremin_synth_t s_synth;
@@ -95,8 +86,8 @@ static void audio_task(void *arg)
     ESP_ERROR_CHECK(dac_continuous_enable(dac_handle));
     ESP_ERROR_CHECK(dac_continuous_start_async_writing(dac_handle));
 
-    ESP_LOGI(TAG, "DAC continuo iniciado: CH0 (GPIO25), %" PRIu32 " Hz, DMA %dx%d B",
-             (uint32_t)CONFIG_THEREMIN_SAMPLE_RATE, DAC_DMA_DESC_NUM, DAC_DMA_BUF_SIZE);
+    ESP_LOGI(TAG, "DAC continuo iniciado en Core %d: CH0 (GPIO25), %" PRIu32 " Hz, DMA %dx%d B",
+             AUDIO_TASK_CORE, (uint32_t)CONFIG_THEREMIN_SAMPLE_RATE, DAC_DMA_DESC_NUM, DAC_DMA_BUF_SIZE);
 
     /* Buffer deslizante para preservar el resto no consumido entre bloques DMA */
     static uint8_t synth_buf[DAC_DMA_BUF_SIZE];
@@ -184,55 +175,90 @@ static bool adc_calibration_init(adc_unit_t unit,
     return calibrated;
 }
 
-static float map_adc_to_freq(float raw_filtered)
+static float normalize_adc(float raw_filtered, const theremin_config_t *cfg)
 {
-    float norm = raw_filtered / ADC_MAX_RAW;
+    float lo = (float)cfg->adc_min;
+    float hi = (float)cfg->adc_max;
+    float norm = 0.0f;
+
+    if (hi > lo) {
+        norm = (raw_filtered - lo) / (hi - lo);
+    } else if (lo > hi) {
+        norm = (lo - raw_filtered) / (lo - hi);
+    }
+
     if (norm < 0.0f) {
         norm = 0.0f;
     } else if (norm > 1.0f) {
         norm = 1.0f;
     }
 
-    float f_min = (float)CONFIG_THEREMIN_FREQ_MIN_HZ;
-    float f_max = (float)CONFIG_THEREMIN_FREQ_MAX_HZ;
+    if (cfg->invert_pitch) {
+        norm = 1.0f - norm;
+    }
+    return norm;
+}
+
+static float map_norm_to_freq(float norm, const theremin_config_t *cfg)
+{
+    float f_min = (float)cfg->freq_min_hz;
+    float f_max = (float)cfg->freq_max_hz;
     if (f_max <= f_min) {
         return f_min;
     }
 
-    /* Mapeo exponencial: respuesta perceptual lineal en octavas/semitonos */
-    return f_min * powf(f_max / f_min, norm);
+    if (cfg->exp_mapping) {
+        /* Mapeo exponencial: respuesta perceptual lineal en octavas/semitonos */
+        return f_min * powf(f_max / f_min, norm);
+    }
+
+    return f_min + ((f_max - f_min) * norm);
 }
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(app_config_init());
+
+    theremin_config_t cfg;
+    app_config_get(&cfg);
+
     esp_chip_info_t chip_info;
     esp_chip_info(&chip_info);
     ESP_LOGI(TAG, "Theremin v2 (ESP-IDF 6.x) | ESP32 %d cores, rev v%d.%d",
              chip_info.cores,
              chip_info.revision / 100,
              chip_info.revision % 100);
-    ESP_LOGI(TAG, "Rango: %" PRIu32 " - %" PRIu32 " Hz | Vol: %" PRIu32 "%% | ADC1 CH%d",
-             (uint32_t)CONFIG_THEREMIN_FREQ_MIN_HZ,
-             (uint32_t)CONFIG_THEREMIN_FREQ_MAX_HZ,
-             (uint32_t)CONFIG_THEREMIN_VOLUME_PERCENT,
+    ESP_LOGI(TAG, "Rango: %" PRIu16 " - %" PRIu16 " Hz | Vol: %" PRIu8 "%% | Onda: %d | Mute: %s | ADC1 CH%d",
+             cfg.freq_min_hz,
+             cfg.freq_max_hz,
+             cfg.volume_percent,
+             (int)cfg.waveform,
+             cfg.muted ? "ON" : "OFF",
              CONFIG_THEREMIN_PITCH_ADC_CHANNEL);
 
     synth_init(&s_synth,
                (uint32_t)CONFIG_THEREMIN_SAMPLE_RATE,
-               (float)CONFIG_THEREMIN_FREQ_MIN_HZ,
-               (uint8_t)CONFIG_THEREMIN_VOLUME_PERCENT,
-               DEFAULT_WAVEFORM);
+               (float)cfg.freq_min_hz,
+               cfg.volume_percent,
+               cfg.waveform);
+    synth_set_muted(&s_synth, cfg.muted);
 
-    BaseType_t task_ok = xTaskCreate(audio_task,
-                                     "audio_task",
-                                     AUDIO_TASK_STACK,
-                                     NULL,
-                                     AUDIO_TASK_PRIO,
-                                     NULL);
+    /* Aislamos el audio en Core 1 para evitar interferencias de Wi-Fi/LwIP/HTTP (Core 0) */
+    BaseType_t task_ok = xTaskCreatePinnedToCore(audio_task,
+                                                 "audio_task",
+                                                 AUDIO_TASK_STACK,
+                                                 NULL,
+                                                 AUDIO_TASK_PRIO,
+                                                 NULL,
+                                                 AUDIO_TASK_CORE);
     if (task_ok != pdPASS) {
         ESP_LOGE(TAG, "Error al crear audio_task");
         return;
     }
+
+    ESP_ERROR_CHECK(wifi_ap_init());
+    ESP_ERROR_CHECK(dns_server_start(wifi_ap_get_ip_addr()));
+    ESP_ERROR_CHECK(web_server_start(&s_synth));
 
     const adc_unit_t adc_unit = ADC_UNIT_1;
     const adc_channel_t adc_channel = (adc_channel_t)CONFIG_THEREMIN_PITCH_ADC_CHANNEL;
@@ -259,13 +285,17 @@ void app_main(void)
     uint32_t elapsed_ms = 0;
 
     while (1) {
+        app_config_get(&cfg);
+
         uint32_t acc = 0;
         uint32_t valid_samples = 0;
+        int last_raw = 0;
 
-        for (int i = 0; i < CONFIG_THEREMIN_ADC_OVERSAMPLE; i++) {
+        for (uint8_t i = 0; i < cfg.adc_oversample; i++) {
             int raw = 0;
             esp_err_t err = adc_oneshot_read(adc_handle, adc_channel, &raw);
             if (err == ESP_OK) {
+                last_raw = raw;
                 acc += (uint32_t)raw;
                 valid_samples++;
             } else if (err != ESP_ERR_TIMEOUT) {
@@ -279,28 +309,46 @@ void app_main(void)
                 adc_ema = avg_raw;
                 ema_initialized = true;
             } else {
-                adc_ema = (ADC_EMA_ALPHA * avg_raw) + ((1.0f - ADC_EMA_ALPHA) * adc_ema);
+                adc_ema = (cfg.ema_alpha * avg_raw) + ((1.0f - cfg.ema_alpha) * adc_ema);
             }
 
-            float freq_hz = map_adc_to_freq(adc_ema);
+            float norm = normalize_adc(adc_ema, &cfg);
+            float freq_hz = map_norm_to_freq(norm, &cfg);
             synth_set_frequency(&s_synth, freq_hz);
 
-            elapsed_ms += (uint32_t)CONFIG_THEREMIN_POLL_PERIOD_MS;
+            int voltage_mv = -1;
+            bool mv_ok = false;
+            if (has_cali) {
+                if (adc_cali_raw_to_voltage(cali_handle, (int)lroundf(adc_ema), &voltage_mv) == ESP_OK) {
+                    mv_ok = true;
+                }
+            }
+
+            theremin_telemetry_t telem = {
+                .adc_raw = last_raw,
+                .adc_ema = adc_ema,
+                .adc_mv = mv_ok ? voltage_mv : -1,
+                .adc_calibrated = mv_ok,
+                .adc_norm = norm,
+                .freq_hz = freq_hz,
+            };
+            app_telemetry_update(&telem);
+
+            elapsed_ms += (uint32_t)cfg.poll_period_ms;
             if (elapsed_ms >= LOG_INTERVAL_MS) {
                 elapsed_ms = 0;
-                if (has_cali) {
-                    int voltage_mv = 0;
-                    if (adc_cali_raw_to_voltage(cali_handle, (int)lroundf(adc_ema), &voltage_mv) == ESP_OK) {
-                        ESP_LOGI(TAG, "ADC raw: %.1f (%d mV) -> %.1f Hz", adc_ema, voltage_mv, freq_hz);
-                    } else {
-                        ESP_LOGI(TAG, "ADC raw: %.1f -> %.1f Hz", adc_ema, freq_hz);
-                    }
+                if (mv_ok) {
+                    ESP_LOGI(TAG, "LDR raw=%d ema=%.1f (%d mV, %d%%) -> %.1f Hz | Wi-Fi cli=%d",
+                             last_raw, adc_ema, voltage_mv, (int)lroundf(norm * 100.0f),
+                             freq_hz, wifi_ap_get_client_count());
                 } else {
-                    ESP_LOGI(TAG, "ADC raw: %.1f -> %.1f Hz", adc_ema, freq_hz);
+                    ESP_LOGI(TAG, "LDR raw=%d ema=%.1f (%d%%) -> %.1f Hz | Wi-Fi cli=%d",
+                             last_raw, adc_ema, (int)lroundf(norm * 100.0f),
+                             freq_hz, wifi_ap_get_client_count());
                 }
             }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(CONFIG_THEREMIN_POLL_PERIOD_MS));
+        vTaskDelay(pdMS_TO_TICKS(cfg.poll_period_ms));
     }
 }

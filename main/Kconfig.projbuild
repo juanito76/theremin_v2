@@ -49,7 +49,7 @@ menu "Theremin v2 Configuration"
         range 0 7
         default 6
         help
-            Canal de ADC1 para leer el sensor de tono.
+            Canal de ADC1 para leer el sensor de tono (LDR).
             En ESP32 clásico, ADC1_CHANNEL_6 corresponde a GPIO34.
 
     config THEREMIN_POLL_PERIOD_MS
@@ -65,5 +65,43 @@ menu "Theremin v2 Configuration"
         default 16
         help
             Número de lecturas promediadas en cada ciclo de actualización para reducir ruido.
+
+    menu "Wi-Fi SoftAP y Portal Cautivo"
+
+        config THEREMIN_WIFI_SSID
+            string "SSID del punto de acceso (AP)"
+            default "Theremin-ESP32"
+            help
+                Nombre de la red Wi-Fi creada por el ESP32.
+
+        config THEREMIN_WIFI_PASSWORD
+            string "Contraseña WPA2 del AP"
+            default "theremin1234"
+            help
+                Contraseña WPA2-PSK (entre 8 y 63 caracteres).
+
+        config THEREMIN_WIFI_CHANNEL
+            int "Canal Wi-Fi"
+            range 1 13
+            default 1
+            help
+                Canal de radio del punto de acceso (2.4 GHz).
+
+        config THEREMIN_WIFI_MAX_CONN
+            int "Máximo de clientes simultáneos"
+            range 1 4
+            default 4
+            help
+                Número máximo de dispositivos conectados a la vez al SoftAP.
+
+        config THEREMIN_WIFI_TX_POWER_QDBM
+            int "Potencia máxima TX Wi-Fi (unidades de 0.25 dBm)"
+            range 8 78
+            default 44
+            help
+                44 equivale a 11 dBm. Una potencia reducida disminuye el ruido RF
+                en el raíl de 3.3 V (beneficia tanto al ADC como al DAC).
+
+    endmenu
 
 endmenu
