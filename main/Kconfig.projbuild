@@ -1,0 +1,69 @@
+menu "Theremin v2 Configuration"
+
+    config THEREMIN_SAMPLE_RATE
+        int "Frecuencia de muestreo del DAC (Hz)"
+        range 8000 48000
+        default 44100
+        help
+            Frecuencia de salida en modo continuo (DMA) del DAC interno.
+
+    config THEREMIN_FREQ_MIN_HZ
+        int "Frecuencia mínima del oscilador (Hz)"
+        range 50 2000
+        default 220
+        help
+            Tono correspondiente al valor mínimo del ADC (por defecto A3 = 220 Hz).
+
+    config THEREMIN_FREQ_MAX_HZ
+        int "Frecuencia máxima del oscilador (Hz)"
+        range 100 6000
+        default 1760
+        help
+            Tono correspondiente al valor máximo del ADC (por defecto A6 = 1760 Hz).
+
+    config THEREMIN_VOLUME_PERCENT
+        int "Volumen inicial (%)"
+        range 0 100
+        default 65
+        help
+            Ganancia inicial del sintetizador DDS (0 a 100%).
+
+    choice THEREMIN_DEFAULT_WAVEFORM
+        prompt "Forma de onda inicial"
+        default THEREMIN_WAVE_SINE_DEFAULT
+        help
+            Forma de onda precalculada utilizada al arrancar.
+
+        config THEREMIN_WAVE_SINE_DEFAULT
+            bool "Senoidal"
+        config THEREMIN_WAVE_TRIANGLE_DEFAULT
+            bool "Triangular"
+        config THEREMIN_WAVE_SAWTOOTH_DEFAULT
+            bool "Diente de sierra"
+        config THEREMIN_WAVE_SQUARE_DEFAULT
+            bool "Cuadrada"
+    endchoice
+
+    config THEREMIN_PITCH_ADC_CHANNEL
+        int "Canal ADC1 para control de tono"
+        range 0 7
+        default 6
+        help
+            Canal de ADC1 para leer el sensor de tono.
+            En ESP32 clásico, ADC1_CHANNEL_6 corresponde a GPIO34.
+
+    config THEREMIN_POLL_PERIOD_MS
+        int "Periodo de lectura del ADC (ms)"
+        range 5 100
+        default 20
+        help
+            Intervalo entre actualizaciones de frecuencia desde el ADC.
+
+    config THEREMIN_ADC_OVERSAMPLE
+        int "Muestras por lectura de ADC (oversampling)"
+        range 1 64
+        default 16
+        help
+            Número de lecturas promediadas en cada ciclo de actualización para reducir ruido.
+
+endmenu
